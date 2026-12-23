@@ -1,0 +1,447 @@
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Downdraft" Width="860" Height="580" MinWidth="760" MinHeight="400"
+        WindowStartupLocation="CenterScreen" Background="Transparent" Foreground="{DynamicResource Text}"
+        FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="14" UseLayoutRounding="True">
+  <WindowChrome.WindowChrome>
+    <WindowChrome CaptionHeight="40" GlassFrameThickness="-1" ResizeBorderThickness="6" UseAeroCaptionButtons="True"/>
+  </WindowChrome.WindowChrome>
+  <Window.Resources>
+    <BooleanToVisibilityConverter x:Key="Show"/>
+
+    <Style x:Key="Focus">
+      <Setter Property="Control.Template">
+        <Setter.Value>
+          <ControlTemplate>
+            <Border Margin="-3" CornerRadius="7" BorderThickness="2" BorderBrush="{DynamicResource Text}"/>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <Style x:Key="IconButton" TargetType="Button">
+      <Setter Property="Width" Value="36"/>
+      <Setter Property="Height" Value="36"/>
+      <Setter Property="Margin" Value="4,0,0,0"/>
+      <Setter Property="FontFamily" Value="Segoe Fluent Icons, Segoe MDL2 Assets"/>
+      <Setter Property="FontSize" Value="16"/>
+      <Setter Property="Foreground" Value="{DynamicResource Text}"/>
+      <Setter Property="FocusVisualStyle" Value="{StaticResource Focus}"/>
+      <Setter Property="ToolTip" Value="{Binding (AutomationProperties.Name), RelativeSource={RelativeSource Self}}"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="Back" CornerRadius="4" Background="Transparent">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Back" Property="Background" Value="{DynamicResource Hover}"/>
+              </Trigger>
+              <Trigger Property="IsPressed" Value="True">
+                <Setter TargetName="Back" Property="Opacity" Value="0.7"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <Style x:Key="AccentButton" TargetType="Button">
+      <Setter Property="Foreground" Value="{DynamicResource OnAccent}"/>
+      <Setter Property="FocusVisualStyle" Value="{StaticResource Focus}"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="Back" CornerRadius="4" Padding="{TemplateBinding Padding}" Background="{DynamicResource Accent}">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Back" Property="Opacity" Value="0.9"/>
+              </Trigger>
+              <Trigger Property="IsPressed" Value="True">
+                <Setter TargetName="Back" Property="Opacity" Value="0.8"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <Style TargetType="TextBox">
+      <Setter Property="Foreground" Value="{DynamicResource Text}"/>
+      <Setter Property="CaretBrush" Value="{DynamicResource Text}"/>
+      <Setter Property="SelectionBrush" Value="{DynamicResource Accent}"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="TextBox">
+            <Border CornerRadius="4" BorderThickness="1" BorderBrush="{DynamicResource Stroke}" Background="{DynamicResource Card}">
+              <Grid>
+                <Border x:Name="Line" Height="1" VerticalAlignment="Bottom" Margin="2,0" Background="{DynamicResource Subtle}"/>
+                <TextBlock x:Name="Hint" Text="{TemplateBinding Tag}" Margin="12,0" VerticalAlignment="Center" Foreground="{DynamicResource Subtle}" Visibility="Collapsed"/>
+                <ScrollViewer x:Name="PART_ContentHost" Margin="10,0" VerticalAlignment="Center"/>
+              </Grid>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="Text" Value="">
+                <Setter TargetName="Hint" Property="Visibility" Value="Visible"/>
+              </Trigger>
+              <Trigger Property="IsKeyboardFocused" Value="True">
+                <Setter TargetName="Line" Property="Height" Value="2"/>
+                <Setter TargetName="Line" Property="Background" Value="{DynamicResource Accent}"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <Style TargetType="ProgressBar">
+      <Setter Property="Height" Value="3"/>
+      <Setter Property="Foreground" Value="{DynamicResource Accent}"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ProgressBar">
+            <Grid>
+              <Border x:Name="PART_Track" Height="1" CornerRadius="0.5" Background="{DynamicResource Subtle}" Opacity="0.6"/>
+              <Border x:Name="PART_Indicator" HorizontalAlignment="Left" CornerRadius="1.5" Background="{TemplateBinding Foreground}"/>
+            </Grid>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsIndeterminate" Value="True">
+                <Setter TargetName="PART_Indicator" Property="Opacity" Value="0.5"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <Style TargetType="ScrollBar">
+      <Setter Property="Width" Value="10"/>
+      <Setter Property="MinWidth" Value="0"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ScrollBar">
+            <Track x:Name="PART_Track" IsDirectionReversed="True">
+              <Track.Thumb>
+                <Thumb>
+                  <Thumb.Template>
+                    <ControlTemplate TargetType="Thumb">
+                      <Border Background="Transparent">
+                        <Border Width="4" CornerRadius="2" Background="{DynamicResource Subtle}"/>
+                      </Border>
+                    </ControlTemplate>
+                  </Thumb.Template>
+                </Thumb>
+              </Track.Thumb>
+            </Track>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style x:Key="ToolButton" TargetType="Button">
+      <Setter Property="Height" Value="32"/>
+      <Setter Property="Padding" Value="10,0"/>
+      <Setter Property="Foreground" Value="{DynamicResource Text}"/>
+      <Setter Property="FocusVisualStyle" Value="{StaticResource Focus}"/>
+      <Setter Property="ToolTipService.ShowOnDisabled" Value="True"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="Back" CornerRadius="4" Padding="{TemplateBinding Padding}" Background="Transparent">
+              <StackPanel Orientation="Horizontal">
+                <TextBlock Text="{TemplateBinding Tag}" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16" VerticalAlignment="Center"/>
+                <ContentPresenter x:Name="Label" Margin="8,0,0,0" VerticalAlignment="Center"/>
+              </StackPanel>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="Content" Value="{x:Null}">
+                <Setter TargetName="Label" Property="Visibility" Value="Collapsed"/>
+              </Trigger>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Back" Property="Background" Value="{DynamicResource Hover}"/>
+              </Trigger>
+              <Trigger Property="IsPressed" Value="True">
+                <Setter TargetName="Back" Property="Opacity" Value="0.7"/>
+              </Trigger>
+              <Trigger Property="IsEnabled" Value="False">
+                <Setter TargetName="Back" Property="Opacity" Value="0.4"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <Style x:Key="Row" TargetType="ListBoxItem">
+      <Setter Property="Margin" Value="0,0,0,4"/>
+      <Setter Property="Foreground" Value="{DynamicResource Text}"/>
+      <Setter Property="FocusVisualStyle" Value="{StaticResource Focus}"/>
+      <Setter Property="AutomationProperties.Name" Value="{Binding Name}"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ListBoxItem">
+            <Border x:Name="Card" Padding="16,12,12,12" CornerRadius="4" BorderThickness="1"
+                    BorderBrush="{DynamicResource Stroke}" Background="{DynamicResource Card}">
+              <ContentPresenter/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsSelected" Value="True">
+                <Setter TargetName="Card" Property="BorderBrush" Value="{DynamicResource Accent}"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <Style TargetType="CheckBox">
+      <Setter Property="Foreground" Value="{DynamicResource Text}"/>
+      <Setter Property="FocusVisualStyle" Value="{StaticResource Focus}"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="CheckBox">
+            <DockPanel x:Name="All" Background="Transparent">
+              <Border x:Name="Track" DockPanel.Dock="Right" Width="40" Height="20" Margin="12,0,0,0" CornerRadius="10" BorderThickness="1" BorderBrush="{DynamicResource Subtle}" Background="Transparent" VerticalAlignment="Center">
+                <Border x:Name="Knob" Width="12" Height="12" Margin="3,0" CornerRadius="6" HorizontalAlignment="Left" Background="{DynamicResource Subtle}"/>
+              </Border>
+              <ContentPresenter VerticalAlignment="Center"/>
+            </DockPanel>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsChecked" Value="True">
+                <Setter TargetName="Track" Property="Background" Value="{DynamicResource Accent}"/>
+                <Setter TargetName="Track" Property="BorderBrush" Value="{DynamicResource Accent}"/>
+                <Setter TargetName="Knob" Property="HorizontalAlignment" Value="Right"/>
+                <Setter TargetName="Knob" Property="Background" Value="{DynamicResource OnAccent}"/>
+              </Trigger>
+              <Trigger Property="IsEnabled" Value="False">
+                <Setter TargetName="All" Property="Opacity" Value="0.4"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <Style TargetType="ListBoxItem">
+      <Setter Property="Height" Value="36"/>
+      <Setter Property="Margin" Value="0,0,0,4"/>
+      <Setter Property="Foreground" Value="{DynamicResource Text}"/>
+      <Setter Property="FocusVisualStyle" Value="{StaticResource Focus}"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ListBoxItem">
+            <Border x:Name="Back" CornerRadius="4" Background="Transparent">
+              <Grid>
+                <Border x:Name="Pill" Width="3" Height="16" CornerRadius="1.5" HorizontalAlignment="Left" Background="{DynamicResource Accent}" Visibility="Hidden"/>
+                <ContentPresenter Margin="12,0" />
+              </Grid>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Back" Property="Background" Value="{DynamicResource Hover}"/>
+              </Trigger>
+              <Trigger Property="IsSelected" Value="True">
+                <Setter TargetName="Back" Property="Background" Value="{DynamicResource Hover}"/>
+                <Setter TargetName="Pill" Property="Visibility" Value="Visible"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <Style x:Key="Tabs" TargetType="ListBox">
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="BorderThickness" Value="0"/>
+      <Setter Property="Focusable" Value="False"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ListBox"><ItemsPresenter/></ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <Style x:Key="SettingRow" TargetType="Border">
+      <Setter Property="Margin" Value="0,0,0,4"/>
+      <Setter Property="Padding" Value="16,14"/>
+      <Setter Property="CornerRadius" Value="4"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource Stroke}"/>
+      <Setter Property="Background" Value="{DynamicResource Card}"/>
+    </Style>
+  </Window.Resources>
+
+  <Grid x:Name="Root">
+    <Grid.RowDefinitions>
+      <RowDefinition Height="40"/>
+      <RowDefinition/>
+    </Grid.RowDefinitions>
+    <Grid.ColumnDefinitions>
+      <ColumnDefinition Width="200"/>
+      <ColumnDefinition/>
+    </Grid.ColumnDefinitions>
+
+    <!-- Only visible without Mica. Leaves the corner clear for the buttons Windows draws there. -->
+    <Border Grid.ColumnSpan="2" Margin="0,0,146,0" Background="{DynamicResource Base}"/>
+    <Border Grid.Row="1" Grid.ColumnSpan="2" Background="{DynamicResource Base}"/>
+
+    <StackPanel Orientation="Horizontal" Margin="20,0" VerticalAlignment="Center">
+      <TextBlock Text="&#xE896;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14" VerticalAlignment="Center" Foreground="{DynamicResource Accent}"/>
+      <TextBlock Text="Downdraft" Margin="12,0" FontSize="12" VerticalAlignment="Center"/>
+    </StackPanel>
+    <DockPanel Grid.Row="1" Margin="8,4,8,8">
+      <ListBox DockPanel.Dock="Bottom" x:Name="SettingsTab" Style="{StaticResource Tabs}">
+        <ListBoxItem AutomationProperties.Name="Settings" Margin="0">
+          <DockPanel>
+            <TextBlock Text="&#xE713;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16" Width="30" VerticalAlignment="Center"/>
+            <TextBlock Text="Settings" VerticalAlignment="Center"/>
+          </DockPanel>
+        </ListBoxItem>
+      </ListBox>
+      <ListBox x:Name="Tabs" Style="{StaticResource Tabs}" VerticalAlignment="Top" AutomationProperties.Name="Downloads by status">
+      <ListBoxItem Tag="Downloading" AutomationProperties.Name="Downloading">
+        <DockPanel>
+          <TextBlock Text="&#xE896;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16" Width="30" VerticalAlignment="Center"/>
+          <TextBlock x:Name="DownloadingCount" DockPanel.Dock="Right" FontSize="12" Foreground="{DynamicResource Subtle}" VerticalAlignment="Center"/>
+          <TextBlock Text="Downloading" VerticalAlignment="Center"/>
+        </DockPanel>
+      </ListBoxItem>
+      <ListBoxItem Tag="Done" AutomationProperties.Name="Done">
+        <DockPanel>
+          <TextBlock Text="&#xE73E;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16" Width="30" VerticalAlignment="Center"/>
+          <TextBlock x:Name="DoneCount" DockPanel.Dock="Right" FontSize="12" Foreground="{DynamicResource Subtle}" VerticalAlignment="Center"/>
+          <TextBlock Text="Done" VerticalAlignment="Center"/>
+        </DockPanel>
+      </ListBoxItem>
+      <ListBoxItem Tag="Errored" AutomationProperties.Name="Errored">
+        <DockPanel>
+          <TextBlock Text="&#xE783;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16" Width="30" VerticalAlignment="Center"/>
+          <TextBlock x:Name="ErroredCount" DockPanel.Dock="Right" FontSize="12" Foreground="{DynamicResource Subtle}" VerticalAlignment="Center"/>
+          <TextBlock Text="Errored" VerticalAlignment="Center"/>
+        </DockPanel>
+      </ListBoxItem>
+      <ListBoxItem Tag="Paused" AutomationProperties.Name="Paused">
+        <DockPanel>
+          <TextBlock Text="&#xE769;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16" Width="30" VerticalAlignment="Center"/>
+          <TextBlock x:Name="PausedCount" DockPanel.Dock="Right" FontSize="12" Foreground="{DynamicResource Subtle}" VerticalAlignment="Center"/>
+          <TextBlock Text="Paused" VerticalAlignment="Center"/>
+        </DockPanel>
+      </ListBoxItem>
+      <ListBoxItem Tag="Archived" AutomationProperties.Name="Archived">
+        <DockPanel>
+          <TextBlock Text="&#xE7B8;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16" Width="30" VerticalAlignment="Center"/>
+          <TextBlock x:Name="ArchivedCount" DockPanel.Dock="Right" FontSize="12" Foreground="{DynamicResource Subtle}" VerticalAlignment="Center"/>
+          <TextBlock Text="Archived" VerticalAlignment="Center"/>
+        </DockPanel>
+      </ListBoxItem>
+      </ListBox>
+    </DockPanel>
+
+    <Border Grid.Row="1" Grid.Column="1" CornerRadius="8,0,0,0" BorderThickness="1,1,0,0" BorderBrush="{DynamicResource Stroke}" Background="{DynamicResource Layer}">
+      <Grid Margin="24,20,14,0">
+        <Grid x:Name="DownloadsPage">
+          <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition/>
+          </Grid.RowDefinitions>
+          <StackPanel Orientation="Horizontal" Margin="-10,-8,0,10">
+            <Button x:Name="Resume" Tag="&#xE768;" Content="Resume" AutomationProperties.Name="Resume selected" Style="{StaticResource ToolButton}"/>
+            <Button x:Name="Pause" Tag="&#xE769;" Content="Pause" AutomationProperties.Name="Pause selected" Style="{StaticResource ToolButton}"/>
+            <Button x:Name="Scan" Tag="&#xEA18;" Content="Scan" AutomationProperties.Name="Scan selected" Style="{StaticResource ToolButton}"/>
+            <Button x:Name="Verify" Tag="&#xE928;" Content="Checksum" ToolTip="Compare the file with the SHA-256 its site publishes" AutomationProperties.Name="Check checksum of selected" Style="{StaticResource ToolButton}"/>
+            <Button x:Name="Archive" Tag="&#xE7B8;" Content="Archive" AutomationProperties.Name="Archive selected" Style="{StaticResource ToolButton}"/>
+            <Button x:Name="Remove" Tag="&#xE74D;" ToolTip="Remove from list (finished files stay on disk, unfinished ones are deleted)" AutomationProperties.Name="Remove selected" Style="{StaticResource ToolButton}"/>
+          </StackPanel>
+          <DockPanel Grid.Row="1" Margin="0,0,10,0" Height="36">
+            <Button x:Name="Add" DockPanel.Dock="Right" Width="36" Margin="8,0,0,0" Content="&#xE710;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16"
+                    ToolTip="Download" AutomationProperties.Name="Download" IsDefault="True" Style="{StaticResource AccentButton}"/>
+            <TextBox x:Name="Link" Tag="Paste a link" AutomationProperties.Name="Link to download"/>
+          </DockPanel>
+          <TextBox x:Name="Hash" Grid.Row="2" Height="36" Margin="0,8,10,0" Tag="Paste the SHA-256 from the site" AutomationProperties.Name="SHA-256 checksum" Visibility="Collapsed"/>
+          <TextBlock x:Name="Problem" Grid.Row="3" Margin="0,8,10,0" TextWrapping="Wrap" Foreground="{DynamicResource Error}"
+                     AutomationProperties.LiveSetting="Assertive" Visibility="Collapsed"/>
+          <TextBlock x:Name="Empty" Grid.Row="4" Text="Nothing here yet" Margin="0,0,10,40" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource Subtle}"/>
+          <ListBox x:Name="List" Grid.Row="4" Margin="0,8,0,0" SelectionMode="Extended" ItemContainerStyle="{StaticResource Row}"
+                   Background="Transparent" BorderThickness="0" AutomationProperties.Name="Downloads">
+            <ListBox.Template>
+              <ControlTemplate TargetType="ListBox">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False" Background="Transparent">
+                  <ItemsPresenter Margin="0,3,10,16"/>
+                </ScrollViewer>
+              </ControlTemplate>
+            </ListBox.Template>
+            <ListBox.ItemTemplate>
+              <DataTemplate>
+              <DockPanel>
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="12,0,0,0" VerticalAlignment="Center">
+                  <Button Tag="Toggle" Content="{Binding ActionGlyph}" AutomationProperties.Name="{Binding ActionLabel}"
+                          Visibility="{Binding NotDone, Converter={StaticResource Show}}" Style="{StaticResource IconButton}"/>
+                  <Button Tag="Folder" Content="&#xE838;" AutomationProperties.Name="Show in folder"
+                          Visibility="{Binding IsDone, Converter={StaticResource Show}}" Style="{StaticResource IconButton}"/>
+                </StackPanel>
+                <StackPanel VerticalAlignment="Center">
+                  <TextBlock Text="{Binding Name}" ToolTip="{Binding Url}" TextTrimming="CharacterEllipsis"/>
+                  <ProgressBar Margin="0,8,0,0" Value="{Binding Percent, Mode=OneWay}" IsIndeterminate="{Binding Unknown, Mode=OneWay}"
+                               AutomationProperties.Name="{Binding Name}" Visibility="{Binding NotDone, Converter={StaticResource Show}}"/>
+                  <TextBlock Text="{Binding Detail}" Margin="0,6,0,0" FontSize="12" TextWrapping="Wrap">
+                    <TextBlock.Style>
+                      <Style TargetType="TextBlock">
+                        <Setter Property="Foreground" Value="{DynamicResource Subtle}"/>
+                        <Style.Triggers>
+                          <DataTrigger Binding="{Binding IsBad}" Value="True">
+                            <Setter Property="Foreground" Value="{DynamicResource Error}"/>
+                          </DataTrigger>
+                        </Style.Triggers>
+                      </Style>
+                    </TextBlock.Style>
+                  </TextBlock>
+                </StackPanel>
+              </DockPanel>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+        </Grid>
+
+        <ScrollViewer x:Name="SettingsPage" VerticalScrollBarVisibility="Auto" Focusable="False" Visibility="Collapsed">
+        <StackPanel Margin="0,0,10,16">
+          <TextBlock Text="Settings" Margin="0,0,0,16" FontFamily="Segoe UI Variable Display, Segoe UI" FontSize="28" FontWeight="SemiBold"/>
+          <Border Style="{StaticResource SettingRow}">
+            <DockPanel>
+              <Button x:Name="ChangeFolder" DockPanel.Dock="Right" Height="32" Margin="12,0,0,0" Padding="16,0" Content="Change" AutomationProperties.Name="Change download folder" Style="{StaticResource AccentButton}"/>
+              <StackPanel>
+                <TextBlock Text="Download folder"/>
+                <TextBlock x:Name="FolderPath" Margin="0,2,0,0" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource Subtle}"/>
+              </StackPanel>
+            </DockPanel>
+          </Border>
+          <Border Style="{StaticResource SettingRow}">
+            <DockPanel>
+              <Button x:Name="More" DockPanel.Dock="Right" Content="&#xE710;" AutomationProperties.Name="More at once" Style="{StaticResource IconButton}"/>
+              <TextBlock x:Name="LimitText" DockPanel.Dock="Right" Width="24" Margin="4,0,0,0" TextAlignment="Center" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite"/>
+              <Button x:Name="Fewer" DockPanel.Dock="Right" Content="&#xE738;" AutomationProperties.Name="Fewer at once" Style="{StaticResource IconButton}"/>
+              <TextBlock Text="Downloads at the same time" VerticalAlignment="Center"/>
+            </DockPanel>
+          </Border>
+          <Border Style="{StaticResource SettingRow}">
+            <StackPanel>
+              <CheckBox x:Name="AutoScan" AutomationProperties.Name="Auto scan with anti-malware engines">
+                <StackPanel>
+                  <TextBlock Text="Auto scan with anti-malware engines" TextWrapping="Wrap"/>
+                  <TextBlock Margin="0,2,0,0" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource Subtle}"
+                             Text="Each file is scanned before it appears in your folder. Files with threats are deleted."/>
+                </StackPanel>
+              </CheckBox>
+              <StackPanel x:Name="Engines" Margin="16,6,0,0"/>
+            </StackPanel>
+          </Border>
+        </StackPanel>
+        </ScrollViewer>
+      </Grid>
+    </Border>
+  </Grid>
+</Window>

@@ -1,0 +1,4 @@
+*.exe
+app.ico
+Version.g.cs
+SHA256SUMS.txt

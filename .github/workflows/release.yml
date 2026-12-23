@@ -1,0 +1,47 @@
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version number, such as 1.2.3
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency: release
+
+jobs:
+  release:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    env:
+      VERSION: ${{ inputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Run the tests
+        shell: powershell
+        run: .\build.ps1 -Test
+      - name: Build the app and installer
+        shell: powershell
+        run: .\build.ps1 -Version $env:VERSION
+      - name: Write checksums
+        shell: powershell
+        run: |
+          'DowndraftSetup.exe', 'Downdraft.exe' |
+            ForEach-Object { (Get-FileHash $_).Hash.ToLower() + "  $_" } |
+            Set-Content SHA256SUMS.txt -Encoding ascii
+      - name: Publish the release
+        shell: bash
+        run: |
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v$VERSION" --silent 2>/dev/null; then
+            echo "::error::Version $VERSION already exists. Pick a new number."
+            exit 1
+          fi
+          gh release create "v$VERSION" DowndraftSetup.exe Downdraft.exe SHA256SUMS.txt \
+            --target "$GITHUB_SHA" --title "Downdraft $VERSION" --generate-notes
