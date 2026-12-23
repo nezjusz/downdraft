@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
@@ -22,7 +23,14 @@ public class DownloadException : IOException
     public DownloadException(string message, bool temporary = false) : base(message) { Temporary = temporary; }
 }
 
-// shortcut: one connection per file, split into ranges if servers that throttle per connection matter
+/// Part of a file with its own connection. Everything before Next is on disk.
+[DataContract]
+public class Segment
+{
+    [DataMember] public long Next;
+    [DataMember] public long End;
+}
+
 [DataContract]
 public class Download : INotifyPropertyChanged
 {
@@ -30,6 +38,10 @@ public class Download : INotifyPropertyChanged
     static int limit = 3;
     static readonly object NameLock = new object();
     public static Action<Download> Changed = delegate { };
+    /// Raised once when a download finishes or fails, but not when it is paused.
+    public static Action<Download> Ended = delegate { };
+    public static int Connections = 4;
+    public static long SplitSize = 8 * 1024 * 1024;
     public static int RetryDelay = 2000;
     public static bool AutoScan;
     public static Engine[] Engines = new Engine[0];
@@ -48,10 +60,14 @@ public class Download : INotifyPropertyChanged
     [DataMember] public string ScanResult { get; private set; }
     [DataMember] public bool Infected { get; private set; }
     [DataMember] public string Checksum { get; private set; }
+    [DataMember] public Segment[] Segments { get; private set; }
+    object meter = new object();
+    Stopwatch clock;
+    long lastReceived;
+    bool noSplit;
     string busy, waiting;
 
     CancellationTokenSource cts;
-    HttpWebRequest request;
     double speed;
     public Task Running { get; private set; }
 
@@ -78,6 +94,8 @@ public class Download : INotifyPropertyChanged
         if (Name == null || Folder == null || !Path.IsPathRooted(Folder) || !Uri.TryCreate(Url, UriKind.Absolute, out uri) || !IsWeb(uri))
             throw new SerializationException("Damaged download list");
         Name = SafeName(Name);
+        if (Segments != null && (Segments.Length == 0 || Segments.Any(s => s == null || s.Next < 0 || s.Next > s.End || s.End > Total))) throw new SerializationException("Damaged download list");
+        meter = new object(); // field initialisers do not run for loaded items
         if (Active) State = State.Paused;
     }
 
@@ -121,12 +139,14 @@ public class Download : INotifyPropertyChanged
             try { await TransferWithRetries(ct); }
             finally { Gate.Release(); }
             Set(State.Done);
+            Ended(this);
         }
         catch (Exception e)
         {
             waiting = null;
             if (!ct.IsCancellationRequested) Error = Explain(e).Message;
             Set(ct.IsCancellationRequested ? State.Paused : State.Failed);
+            if (IsFailed) Ended(this);
         }
     }
 
@@ -193,16 +213,19 @@ public class Download : INotifyPropertyChanged
     void Transfer(CancellationToken ct)
     {
         waiting = Checksum = null;
-        speed = 0;
         Set(State.Downloading);
-        long offset = Received > 0 && Validator != null && File.Exists(PartPath) ? new FileInfo(PartPath).Length : 0;
-        if (offset == 0 || offset != Total)
+        bool partExists = Received > 0 && Validator != null && File.Exists(PartPath);
+        if (!partExists) Segments = null;
+        if (Segments != null) FetchSegments(null, ct);
+        else
         {
-            using (ct.Register(() => { var r = request; if (r != null) r.Abort(); }))
-            using (var response = Open(offset, ct))
-                Save(response, offset, ct);
+            long offset = partExists ? new FileInfo(PartPath).Length : 0;
+            if (offset == 0 || offset != Total)
+                using (var link = new Link(this, offset, -1, ct))
+                    Save(link, offset, ct);
         }
         if (Total >= 0 && Received != Total) throw new DownloadException("The connection was lost.", true);
+        Segments = null;
         Total = Received;
         MarkFromWeb(PartPath);
         ScanResult = null;
@@ -233,7 +256,7 @@ public class Download : INotifyPropertyChanged
         }
     }
 
-    void Forget() { Received = 0; Total = -1; Validator = null; }
+    void Forget() { Received = 0; Total = -1; Validator = null; Segments = null; }
 
     Verdict ScanFile(string path)
     {
@@ -299,30 +322,56 @@ public class Download : INotifyPropertyChanged
         Set(State.Failed);
     }
 
-    HttpWebResponse Open(long offset, CancellationToken ct)
+    /// One open connection. Cancelling the token or disposing it closes the connection at once.
+    class Link : IDisposable
     {
-        var uri = new Uri(Url);
-        for (int hop = 0; hop < 10; hop++)
+        public HttpWebResponse Response;
+        HttpWebRequest request;
+        CancellationTokenRegistration cancel;
+
+        /// Asks for the bytes from offset on, or up to and including end if that is not negative.
+        public Link(Download d, long offset, long end, CancellationToken ct)
         {
-            request = (HttpWebRequest)WebRequest.Create(uri);
-            ct.ThrowIfCancellationRequested();
-            request.AllowAutoRedirect = false; // each hop is checked below
-            request.UserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Downdraft/1.0";
-            request.Timeout = request.ReadWriteTimeout = 30000;
-            if (offset > 0)
-            {
-                request.AddRange(offset);
-                request.Headers["If-Range"] = Validator; // the server resends everything if the file changed
-            }
-            var response = (HttpWebResponse)request.GetResponse();
-            int code = (int)response.StatusCode;
-            if (code == 200 || code == 206) return response;
-            var location = response.Headers["Location"];
-            response.Close();
-            if (code < 301 || code > 308 || location == null) throw new DownloadException("The server sent an unexpected reply (" + code + ").");
-            uri = Redirect(uri, location);
+            cancel = ct.Register(() => { var r = request; if (r != null) r.Abort(); });
+            try { Response = Open(d, offset, end, ct); }
+            catch (Exception) { cancel.Dispose(); throw; }
         }
-        throw new DownloadException("The link redirects too many times.");
+
+        HttpWebResponse Open(Download d, long offset, long end, CancellationToken ct)
+        {
+            var uri = new Uri(d.Url);
+            for (int hop = 0; hop < 10; hop++)
+            {
+                request = (HttpWebRequest)WebRequest.Create(uri);
+                ct.ThrowIfCancellationRequested();
+                request.AllowAutoRedirect = false; // each hop is checked below
+                request.UserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Downdraft/1.0";
+                request.Timeout = request.ReadWriteTimeout = 30000;
+                if (end >= 0) request.AddRange(offset, end);
+                else if (offset > 0) request.AddRange(offset);
+                if (end >= 0 || offset > 0) request.Headers["If-Range"] = d.Validator; // the server resends everything if the file changed
+                var response = (HttpWebResponse)request.GetResponse();
+                int code = (int)response.StatusCode;
+                if (code == 200 || code == 206) return response;
+                var location = response.Headers["Location"];
+                response.Close();
+                if (code < 301 || code > 308 || location == null) throw new DownloadException("The server sent an unexpected reply (" + code + ").");
+                uri = Redirect(uri, location);
+            }
+            throw new DownloadException("The link redirects too many times.");
+        }
+
+        public bool StartsAt(long offset)
+        {
+            return Response.StatusCode == HttpStatusCode.PartialContent && (Response.Headers["Content-Range"] ?? "").StartsWith("bytes " + offset + "-");
+        }
+
+        public void Dispose()
+        {
+            cancel.Dispose();
+            request.Abort(); // closing alone would first read whatever is left
+            Response.Close();
+        }
     }
 
     public static Uri Redirect(Uri from, string location)
@@ -333,11 +382,11 @@ public class Download : INotifyPropertyChanged
         return to;
     }
 
-    void Save(HttpWebResponse response, long offset, CancellationToken ct)
+    void Save(Link link, long offset, CancellationToken ct)
     {
+        var response = link.Response;
         bool resumed = offset > 0 && response.StatusCode == HttpStatusCode.PartialContent;
-        if (resumed && !(response.Headers["Content-Range"] ?? "").StartsWith("bytes " + offset + "-"))
-            throw new DownloadException("The server sent the wrong part of the file.");
+        if (resumed && !link.StartsAt(offset)) throw new DownloadException("The server sent the wrong part of the file.");
 
         FileStream file;
         lock (NameLock)
@@ -347,32 +396,124 @@ public class Download : INotifyPropertyChanged
             file = new FileStream(PartPath, resumed ? FileMode.Append : FileMode.Create, FileAccess.Write, FileShare.Read);
         }
         using (file)
-        using (var body = response.GetResponseStream())
         {
             if (!resumed) offset = 0;
-            Received = offset;
+            StartMeter(offset);
             Total = response.ContentLength < 0 ? -1 : offset + response.ContentLength;
             var etag = response.Headers["ETag"];
             Validator = etag != null && !etag.StartsWith("W/") ? etag : response.Headers["Last-Modified"];
-            Set(State.Downloading);
-
-            var buffer = new byte[81920];
-            var clock = Stopwatch.StartNew();
-            long last = Received;
-            speed = 0;
-            int n;
-            while ((n = body.Read(buffer, 0, buffer.Length)) > 0)
+            int count = Connections;
+            if (!resumed && !noSplit && count > 1 && Total >= SplitSize && Validator != null && response.Headers["Accept-Ranges"] == "bytes")
             {
-                file.Write(buffer, 0, n);
-                Received += n;
-                ct.ThrowIfCancellationRequested();
-                if (clock.ElapsedMilliseconds < 250) continue;
-                double now = (Received - last) / clock.Elapsed.TotalSeconds;
-                speed = speed == 0 ? now : speed * 0.8 + now * 0.2;
-                last = Received;
-                clock.Restart();
-                Notify();
+                file.SetLength(Total);
+                Segments = Enumerable.Range(0, count).Select(i => new Segment { Next = Total * i / count, End = Total * (i + 1) / count }).ToArray();
             }
+            Set(State.Downloading);
+            if (Segments == null)
+                using (var body = response.GetResponseStream())
+                    Copy(body, file, new Segment { Next = offset, End = long.MaxValue }, ct);
+        }
+        if (Segments != null) FetchSegments(link, ct);
+    }
+
+    /// Fetches the unfinished segments at the same time. A connection the server refuses or drops hands its
+    /// segment back to the others, so a server that allows only one still works. The first link is already open.
+    void FetchSegments(Link first, CancellationToken ct)
+    {
+        StartMeter(Total - Segments.Sum(s => s.End - s.Next));
+        var queue = new Queue<Segment>(Segments.Where(s => s.Next < s.End));
+        Exception failure = null;
+        bool changed = false;
+        using (var stop = CancellationTokenSource.CreateLinkedTokenSource(ct))
+        {
+            Action<Link, ManualResetEventSlim> work = (link, taken) =>
+            {
+                while (true)
+                {
+                    Segment s;
+                    lock (queue)
+                    {
+                        if (queue.Count == 0) return;
+                        s = queue.Dequeue();
+                    }
+                    if (taken != null) taken.Set();
+                    try
+                    {
+                        using (var l = link ?? new Link(this, s.Next, s.End - 1, stop.Token))
+                        {
+                            if (link == null && !l.StartsAt(s.Next))
+                            {
+                                changed = true;
+                                stop.Cancel();
+                                return;
+                            }
+                            link = null;
+                            // No buffering: s.Next may be saved at any moment and must never be ahead of the disk.
+                            using (var file = new FileStream(PartPath, FileMode.Open, FileAccess.Write, FileShare.ReadWrite, 1))
+                            using (var body = l.Response.GetResponseStream())
+                            {
+                                file.Position = s.Next;
+                                Copy(body, file, s, stop.Token);
+                            }
+                        }
+                        if (s.Next < s.End) throw new DownloadException("The connection was lost.", true);
+                    }
+                    catch (Exception e)
+                    {
+                        lock (queue) { queue.Enqueue(s); failure = e; }
+                        return;
+                    }
+                }
+            };
+            int count = queue.Count;
+            using (var started = new ManualResetEventSlim(first == null))
+            {
+                var others = Enumerable.Range(1, Math.Max(0, count - 1)).Select(i => Task.Factory.StartNew(() => { started.Wait(); work(null, null); }, TaskCreationOptions.LongRunning)).ToArray();
+                work(first, started); // the open link belongs to the first segment, so that one is taken before the others start
+                Task.WaitAll(others);
+            }
+        }
+        ct.ThrowIfCancellationRequested();
+        if (changed)
+        {
+            File.Delete(PartPath);
+            Forget();
+            noSplit = true;
+            throw new DownloadException("The file changed on the server.", true);
+        }
+        if (Segments.Any(s => s.Next < s.End)) throw failure;
+    }
+
+    void StartMeter(long received)
+    {
+        Received = lastReceived = received;
+        speed = 0;
+        clock = Stopwatch.StartNew();
+    }
+
+    void Copy(Stream body, FileStream file, Segment s, CancellationToken ct)
+    {
+        var buffer = new byte[81920];
+        int n;
+        while (s.Next < s.End && (n = body.Read(buffer, 0, (int)Math.Min(buffer.Length, s.End - s.Next))) > 0)
+        {
+            file.Write(buffer, 0, n);
+            s.Next += n;
+            bool show = false;
+            lock (meter)
+            {
+                Received += n;
+                if (clock.ElapsedMilliseconds >= 250)
+                {
+                    double now = (Received - lastReceived) / clock.Elapsed.TotalSeconds;
+                    speed = speed == 0 ? now : speed * 0.8 + now * 0.2;
+                    lastReceived = Received;
+                    clock.Restart();
+                    show = true;
+                }
+            }
+            ct.ThrowIfCancellationRequested();
+            if (show) Notify();
         }
     }
 

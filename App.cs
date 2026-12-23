@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Diagnostics;
@@ -9,6 +10,7 @@ using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Runtime.Serialization;
 using System.Runtime.Serialization.Json;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
@@ -16,6 +18,8 @@ using System.Windows.Data;
 using System.Windows.Interop;
 using System.Windows.Markup;
 using System.Windows.Media;
+using System.Windows.Shell;
+using System.Windows.Threading;
 using Microsoft.Win32;
 
 [DataContract]
@@ -23,6 +27,7 @@ class Settings
 {
     [DataMember] public string Folder;
     [DataMember] public int Limit = 3;
+    [DataMember] public int Connections; // 0: not chosen yet
     [DataMember] public bool NoScan;
     [DataMember] public string[] Engines; // null: every engine found
 }
@@ -46,6 +51,12 @@ static class App
     {
         Shell.Harden();
         if (args.Length == 1 && args[0] == Scanner.HelperArgument) { Scanner.RunHelper(); return; }
+        if (args.Length > 0 && args[0].StartsWith("chrome-extension://")) // started by the browser
+        {
+            Shell.BlockChildren();
+            Browser.RunMessenger(args[0]);
+            return;
+        }
         var folder = args.Length > 0 ? Path.GetFullPath(args[0]) : SHGetKnownFolderPath(new Guid("374DE290-123F-4565-9164-39C4925E467B"), 0, IntPtr.Zero);
         var data = args.Length > 0 ? folder : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Downdraft");
         listPath = Path.Combine(data, "downloads.json");
@@ -59,12 +70,14 @@ static class App
             Shell.BlockChildren();
             Directory.CreateDirectory(data);
             ServicePointManager.SecurityProtocol = SecurityProtocolType.SystemDefault;
-            ServicePointManager.DefaultConnectionLimit = 10;
+            ServicePointManager.DefaultConnectionLimit = 100;
 
             settings = Load<Settings>(settingsPath) ?? new Settings();
             if (settings.Folder == null || !Path.IsPathRooted(settings.Folder)) settings.Folder = folder;
             settings.Limit = Math.Max(1, Math.Min(10, settings.Limit));
             Download.SetLimit(settings.Limit);
+            settings.Connections = settings.Connections == 0 ? 4 : Math.Max(1, Math.Min(8, settings.Connections));
+            Download.Connections = settings.Connections;
             if (settings.Engines == null) settings.Engines = Scanner.Available().Select(e => e.Id).ToArray();
             UseEngines();
             foreach (var d in Load<Download[]>(listPath) ?? new Download[0]) items.Add(d);
@@ -118,11 +131,18 @@ static class App
 
         Find<Button>("Add").Click += delegate { Add(link); };
         SetUpSettings();
+        SetUpDropAndPaste(link);
 
         // Windows pushes a maximized window's border off screen.
         window.StateChanged += delegate { Find<Grid>("Root").Margin = new Thickness(window.WindowState == WindowState.Maximized ? 8 : 0); };
 
         Download.Changed = d => window.Dispatcher.BeginInvoke(new Action(() => { d.NotifyTab(); Count(); UpdateTools(); SaveList(); }));
+        Download.Ended = d => window.Dispatcher.BeginInvoke(new Action(() => Notify(d)));
+        window.TaskbarItemInfo = new TaskbarItemInfo();
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
+        timer.Tick += delegate { ShowTaskbarProgress(); };
+        timer.Start();
+        Browser.Listen(AddFromBrowser);
         window.SourceInitialized += delegate { Theme.Apply(window); };
         UserPreferenceChangedEventHandler themeChanged = delegate { window.Dispatcher.BeginInvoke(new Action(() => Theme.Apply(window))); };
         SystemEvents.UserPreferenceChanged += themeChanged;
@@ -131,6 +151,7 @@ static class App
         new Application().Run(window);
 
         SystemEvents.UserPreferenceChanged -= themeChanged;
+        if (notice != null) notice.Dispose(); // or its icon would stay behind
         SaveList();
     }
 
@@ -154,22 +175,110 @@ static class App
 
     static void Add(TextBox link)
     {
-        if (link.Text.Trim() == "") { link.Focus(); return; }
+        var links = link.Text.Split((char[])null, StringSplitOptions.RemoveEmptyEntries);
+        if (links.Length > 0) link.Text = string.Join(" ", AddLinks(links)); // what is left could not be added
+        link.Focus();
+    }
+
+    /// Starts each link, newest on top. Returns those that failed and shows why.
+    static string[] AddLinks(string[] links)
+    {
         ShowProblem(null);
+        var failed = new List<string>();
+        foreach (var link in links)
+        {
+            try { AddLink(link); }
+            catch (Exception e)
+            {
+                failed.Add(link);
+                ShowProblem(e is ArgumentException ? e.Message : Download.Explain(e).Message);
+            }
+        }
+        if (failed.Count < links.Length) tabs.SelectedIndex = 0;
+        return failed.ToArray();
+    }
+
+    static void AddLink(string link)
+    {
+        if (items.Count(d => d.Active) >= 200) throw new ArgumentException("There are already 200 downloads waiting.");
+        Directory.CreateDirectory(settings.Folder);
+        var added = new Download(link, settings.Folder);
+        items.Insert(0, added);
+        added.Start();
+    }
+
+    static string AddFromBrowser(string link)
+    {
         try
         {
-            Directory.CreateDirectory(settings.Folder);
-            var d = new Download(link.Text, settings.Folder);
-            d.Start();
-            items.Insert(0, d);
-            link.Clear();
-            tabs.SelectedIndex = 0;
+            window.Dispatcher.Invoke(() => AddLink(link));
+            return "";
         }
-        catch (Exception e)
+        catch (ArgumentException e) { return e.Message; }
+        catch (Exception e) { return Download.Explain(e).Message; }
+    }
+
+    static string[] LinksIn(IDataObject data)
+    {
+        var text = data.GetData(DataFormats.UnicodeText) as string;
+        return text == null ? new string[0] : Regex.Matches(text, @"https?://[^\s""<>]+", RegexOptions.IgnoreCase).Cast<Match>().Select(m => m.Value).Distinct().ToArray();
+    }
+
+    static void SetUpDropAndPaste(TextBox link)
+    {
+        window.AllowDrop = true;
+        DragEventHandler over = (s, e) =>
         {
-            ShowProblem(e is ArgumentException ? e.Message : Download.Explain(e).Message);
+            e.Effects = LinksIn(e.Data).Length > 0 ? e.AllowedEffects & (DragDropEffects.Copy | DragDropEffects.Link) : DragDropEffects.None;
+            e.Handled = true;
+        };
+        window.PreviewDragEnter += over;
+        window.PreviewDragOver += over;
+        window.PreviewDrop += (s, e) =>
+        {
+            e.Handled = true;
+            var links = LinksIn(e.Data);
+            if (links.Length > 0) AddLinks(links);
+        };
+        // A one-line box keeps only the first line of a paste, so put several links on one line.
+        DataObject.AddPastingHandler(link, (s, e) =>
+        {
+            var links = LinksIn(e.DataObject);
+            if (links.Length > 1) e.DataObject = new DataObject(DataFormats.UnicodeText, string.Join(" ", links) + " ");
+        });
+    }
+
+    static System.Windows.Forms.NotifyIcon notice;
+
+    /// Tells the user about a finished download, unless they are already looking at the window.
+    static void Notify(Download d)
+    {
+        if (window.IsActive || !items.Contains(d)) return;
+        if (notice == null)
+        {
+            notice = new System.Windows.Forms.NotifyIcon { Text = "Downdraft", Icon = System.Drawing.Icon.ExtractAssociatedIcon(Assembly.GetExecutingAssembly().Location) };
+            notice.BalloonTipClosed += delegate { notice.Visible = false; };
+            EventHandler open = delegate
+            {
+                notice.Visible = false;
+                if (window.WindowState == WindowState.Minimized) SystemCommands.RestoreWindow(window);
+                window.Activate();
+            };
+            notice.BalloonTipClicked += open;
+            notice.Click += open;
         }
-        link.Focus();
+        notice.Visible = true;
+        notice.ShowBalloonTip(5000, d.IsDone ? "Download finished" : "Download failed", d.IsDone ? d.Name : d.Name + "\n" + d.Error,
+            d.IsDone ? System.Windows.Forms.ToolTipIcon.None : System.Windows.Forms.ToolTipIcon.Warning);
+    }
+
+    static void ShowTaskbarProgress()
+    {
+        var active = items.Where(d => d.Active).ToArray();
+        var sized = active.Where(d => d.Total > 0).ToArray();
+        var bar = window.TaskbarItemInfo;
+        bar.ProgressState = active.Length == 0 ? TaskbarItemProgressState.None : sized.Length == 0 ? TaskbarItemProgressState.Indeterminate : TaskbarItemProgressState.Normal;
+        if (sized.Length > 0) bar.ProgressValue = sized.Sum(d => (double)d.Received) / sized.Sum(d => (double)d.Total);
     }
 
     static Download[] Selected { get { return list.SelectedItems.Cast<Download>().ToArray(); } }
@@ -300,25 +409,41 @@ static class App
         })), System.Threading.Tasks.TaskContinuationOptions.OnlyOnRanToCompletion);
     }
 
+    static void Stepper(string fewer, string text, string more, int max, Func<int> get, Action<int> set)
+    {
+        Action<int> change = by =>
+        {
+            if (by != 0)
+            {
+                set(get() + by);
+                Save(settingsPath, settings);
+            }
+            Find<TextBlock>(text).Text = get().ToString();
+            Find<Button>(fewer).IsEnabled = get() > 1;
+            Find<Button>(more).IsEnabled = get() < max;
+        };
+        Find<Button>(fewer).Click += delegate { change(-1); };
+        Find<Button>(more).Click += delegate { change(1); };
+        change(0);
+    }
+
     static void SetUpSettings()
     {
         SetUpEngines();
-        Action show = () =>
+        Action show = () => Find<TextBlock>("FolderPath").Text = settings.Folder;
+        Stepper("Fewer", "LimitText", "More", 10, () => settings.Limit, n => { settings.Limit = n; Download.SetLimit(n); });
+        Stepper("FewerParts", "PartsText", "MoreParts", 8, () => settings.Connections, n => settings.Connections = Download.Connections = n);
+        var extension = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, @"extension\manifest.json");
+        bool installed = File.Exists(extension);
+        Find<UIElement>("ShowExtension").Visibility = installed ? Visibility.Visible : Visibility.Collapsed;
+        Find<TextBlock>("ExtensionInfo").Text = installed
+            ? "In Chrome or Edge, open the extensions page, turn on Developer mode, choose Load unpacked and pick the folder this button shows."
+            : "Install Downdraft with DowndraftSetup.exe to use it.";
+        Find<Button>("ShowExtension").Click += delegate
         {
-            Find<TextBlock>("FolderPath").Text = settings.Folder;
-            Find<TextBlock>("LimitText").Text = settings.Limit.ToString();
-            Find<Button>("Fewer").IsEnabled = settings.Limit > 1;
-            Find<Button>("More").IsEnabled = settings.Limit < 10;
+            try { Shell.ShowInFolder(Path.GetDirectoryName(extension)); }
+            catch (Exception x) { MessageBox.Show(window, x.Message, "Downdraft"); }
         };
-        Action<int> change = by =>
-        {
-            settings.Limit += by;
-            Download.SetLimit(settings.Limit);
-            Save(settingsPath, settings);
-            show();
-        };
-        Find<Button>("Fewer").Click += delegate { change(-1); };
-        Find<Button>("More").Click += delegate { change(1); };
         Find<Button>("ChangeFolder").Click += delegate
         {
             var picked = Shell.PickFolder(new WindowInteropHelper(window).Handle);

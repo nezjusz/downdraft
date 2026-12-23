@@ -360,7 +360,7 @@
           <DockPanel Grid.Row="1" Margin="0,0,10,0" Height="36">
             <Button x:Name="Add" DockPanel.Dock="Right" Width="36" Margin="8,0,0,0" Content="&#xE710;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16"
                     ToolTip="Download" AutomationProperties.Name="Download" IsDefault="True" Style="{StaticResource AccentButton}"/>
-            <TextBox x:Name="Link" Tag="Paste a link" AutomationProperties.Name="Link to download"/>
+            <TextBox x:Name="Link" Tag="Paste or drop links" AutomationProperties.Name="Link to download"/>
           </DockPanel>
           <TextBox x:Name="Hash" Grid.Row="2" Height="36" Margin="0,8,10,0" Tag="Paste the SHA-256 from the site" AutomationProperties.Name="SHA-256 checksum" Visibility="Collapsed"/>
           <TextBlock x:Name="Problem" Grid.Row="3" Margin="0,8,10,0" TextWrapping="Wrap" Foreground="{DynamicResource Error}"
@@ -425,6 +425,26 @@
               <TextBlock x:Name="LimitText" DockPanel.Dock="Right" Width="24" Margin="4,0,0,0" TextAlignment="Center" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite"/>
               <Button x:Name="Fewer" DockPanel.Dock="Right" Content="&#xE738;" AutomationProperties.Name="Fewer at once" Style="{StaticResource IconButton}"/>
               <TextBlock Text="Downloads at the same time" VerticalAlignment="Center"/>
+            </DockPanel>
+          </Border>
+          <Border Style="{StaticResource SettingRow}">
+            <DockPanel>
+              <Button x:Name="MoreParts" DockPanel.Dock="Right" Content="&#xE710;" AutomationProperties.Name="More connections" Style="{StaticResource IconButton}"/>
+              <TextBlock x:Name="PartsText" DockPanel.Dock="Right" Width="24" Margin="4,0,0,0" TextAlignment="Center" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite"/>
+              <Button x:Name="FewerParts" DockPanel.Dock="Right" Content="&#xE738;" AutomationProperties.Name="Fewer connections" Style="{StaticResource IconButton}"/>
+              <StackPanel>
+                <TextBlock Text="Connections per large file"/>
+                <TextBlock Margin="0,2,0,0" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource Subtle}" Text="More can be faster when a server limits each connection. Applies to new downloads."/>
+              </StackPanel>
+            </DockPanel>
+          </Border>
+          <Border Style="{StaticResource SettingRow}">
+            <DockPanel>
+              <Button x:Name="ShowExtension" DockPanel.Dock="Right" Height="32" Margin="12,0,0,0" Padding="16,0" Content="Show" AutomationProperties.Name="Show browser extension folder" Style="{StaticResource AccentButton}"/>
+              <StackPanel>
+                <TextBlock Text="Browser extension"/>
+                <TextBlock x:Name="ExtensionInfo" Margin="0,2,0,0" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource Subtle}"/>
+              </StackPanel>
             </DockPanel>
           </Border>
           <Border Style="{StaticResource SettingRow}">

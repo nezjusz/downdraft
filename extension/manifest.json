@@ -1,0 +1,12 @@
+{
+  "manifest_version": 3,
+  "name": "Downdraft",
+  "version": "1.0.0",
+  "description": "Sends links and downloads to the Downdraft app.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAmmDEhkKw5ySfv+2ym95BGurUHJtI4M/pvUBm/LqgEikaQaj/THi0jzLPp32sE05JbAeu0L2f78Qraihudt0a1z5ny2FMsHJIuLYE0q2w6GFiyScCLybXPl89RYM3eemJ+2ExqV3g4CPifL0eI37zbzQ7KZMAtQbBV2nsZoNCyRnQY/irIqzKUeSFzz0xA8iVQ1Pj7PSevrTHE6W04D3YeUGTc8CP0VCfCjpuywljVicK4OBu6l3Ixqv3KD30/R0/kM8glj8SjLkq6HTiopGzrnNdTuWMmiXGNu2V/u3CStS8QV/U5Q+fiT3o8TXja3FXi2+6LrtwiQrlyXlnUXfhtwIDAQAB",
+  "minimum_chrome_version": "102",
+  "permissions": ["contextMenus", "downloads", "nativeMessaging", "storage"],
+  "background": { "service_worker": "background.js" },
+  "action": { "default_title": "Downdraft", "default_popup": "popup.html" },
+  "icons": { "128": "icon.png" }
+}

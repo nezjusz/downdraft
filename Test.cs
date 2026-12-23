@@ -15,7 +15,7 @@ static class Test
     static volatile string etag = "\"v1\"";
     static volatile bool cut;
     static volatile int resumes;
-    static int drops;
+    static int drops, open, mostOpen;
 
     static void Serve(TcpClient client)
     {
@@ -25,31 +25,42 @@ static class Test
             using (var s = client.GetStream())
             {
                 var reader = new StreamReader(s);
-                string path = reader.ReadLine().Split(' ')[1], line, range = null, ifRange = null;
+                string path = (reader.ReadLine() ?? "GET /404").Split(' ')[1], line, range = null, last = null, ifRange = null;
                 while (!string.IsNullOrEmpty(line = reader.ReadLine()))
                 {
-                    if (line.StartsWith("Range:")) range = Regex.Match(line, @"\d+").Value;
+                    if (line.StartsWith("Range:")) { range = Regex.Match(line, @"\d+").Value; last = Regex.Match(line, @"-(\d+)").Groups[1].Value; }
                     if (line.StartsWith("If-Range:")) ifRange = line.Substring(9).Trim();
                 }
-                int from = range != null && ifRange == etag && path != "/norange" ? int.Parse(range) : 0;
+                bool ranged = range != null && ifRange == etag && path != "/norange" && path != "/split-liar";
+                int from = ranged ? int.Parse(range) : 0;
+                int to = ranged && !string.IsNullOrEmpty(last) ? int.Parse(last) + 1 : data.Length;
+                int now = path.StartsWith("/split") ? Interlocked.Increment(ref open) : 0;
+                mostOpen = Math.Max(mostOpen, now);
+                if (path == "/split-one" && now > 1) path = "/busy";
                 if (from > 0) resumes++;
                 var head = path == "/redirect" ? "HTTP/1.1 302 Found\r\nLocation: /landed\r\nContent-Length: 0\r\n"
                     : path == "/toFile" ? "HTTP/1.1 302 Found\r\nLocation: file:///C:/Windows/win.ini\r\nContent-Length: 0\r\n"
                     : path == "/loop" ? "HTTP/1.1 302 Found\r\nLocation: /loop\r\nContent-Length: 0\r\n"
                     : path == "/404" ? "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n"
-                    : (from > 0 ? "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes " + from + "-" + (data.Length - 1) + "/" + data.Length : "HTTP/1.1 200 OK")
-                      + "\r\nETag: " + etag + "\r\n" + (path == "/chunky" ? "" : "Content-Length: " + (data.Length - from) + "\r\n");
+                    : (ranged ? "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes " + from + "-" + (to - 1) + "/" + data.Length : "HTTP/1.1 200 OK")
+                      + "\r\nETag: " + etag + "\r\n" + (path == "/chunky" ? "" : "Content-Length: " + (to - from) + "\r\n");
+                if (path.StartsWith("/split")) head += "Accept-Ranges: bytes\r\n";
+                if (path == "/busy") head = "HTTP/1.1 503 Busy\r\nContent-Length: 0\r\n";
                 if (path == "/evil") head += "Content-Disposition: attachment; filename=\"..\\..\\evil.exe\"\r\n";
                 var bytes = Encoding.ASCII.GetBytes(head + "Connection: close\r\n\r\n");
                 s.Write(bytes, 0, bytes.Length);
                 if (path == "/404" || path == "/redirect" || path == "/toFile" || path == "/loop") return;
-                for (int i = from; i < data.Length; i += 50000)
+                if (path == "/busy") { Interlocked.Decrement(ref open); return; }
+                try {
+                for (int i = from; i < to; i += 50000)
                 {
                     if (cut && i >= 1000000) return;
                     if (path == "/flaky" && i >= from + 1000000) { Interlocked.Increment(ref drops); return; }
-                    s.Write(data, i, Math.Min(50000, data.Length - i));
+                    if (path == "/split-flaky" && i >= from + 500000) return;
+                    s.Write(data, i, Math.Min(50000, to - i));
                     if (path != "/fast") Thread.Sleep(10);
                 }
+                } finally { if (path.StartsWith("/split")) Interlocked.Decrement(ref open); }
             }
         }
         catch (IOException) { }
@@ -166,12 +177,39 @@ static class Test
             Check("only http and https", threw);
 
             var good = BitConverter.ToString(System.Security.Cryptography.SHA256.Create().ComputeHash(data)).Replace("-", "");
+            int ended = 0; Download.Ended = x => ended++;
+            d = make("/fast"); d.Start(); d.Running.Wait(); d.ToggleArchived();
+            var stopped = make("/slow-stop"); PauseMidway(stopped);
+            Check("end reported once, not for pauses", ended == 1);
             many[0].Verify(Download.FindHash("SHA256: " + good + " *m0")).Wait();
             Check("checksum matches", many[0].Checksum == "Checksum matches" && !many[0].IsBad);
             many[0].Verify(new string('0', 64)).Wait();
             Check("checksum mismatch flagged", many[0].IsBad && many[0].Detail.Contains("does NOT match"));
             Check("only full SHA-256 accepted", Download.FindHash(good + "0") == null && Download.FindHash(good.Substring(1)) == null);
             Check("dead server explained", Download.Explain(new WebException("x", WebExceptionStatus.NameResolutionFailure)).Temporary && !Download.Explain(new WebException("x", WebExceptionStatus.TrustFailure)).Temporary);
+
+            Download.SplitSize = 1000000;
+            Download.Connections = 4;
+            d = make("/split"); d.Start(); d.Running.Wait();
+            Check("split download " + mostOpen, Same(d) && mostOpen == 4);
+            d = make("/split-saved"); PauseMidway(d);
+            var json = new System.Runtime.Serialization.Json.DataContractJsonSerializer(typeof(Download));
+            var saved = new MemoryStream(); json.WriteObject(saved, d); saved.Position = 0;
+            long had = d.Received;
+            d = (Download)json.ReadObject(saved); d.Start(); d.Running.Wait();
+            Check("split download resumes after a restart", Same(d) && had > 0 && d.Segments == null);
+            d = make("/split-one"); d.Start(); d.Running.Wait();
+            Check("server allowing one connection still works", Same(d));
+            d = make("/split-flaky"); d.Start(); d.Running.Wait();
+            Check("split download survives drops", Same(d));
+            d = make("/split-liar"); d.Start(); d.Running.Wait();
+            Check("server that ignores ranges falls back", Same(d));
+            d = make("/split-changed"); PauseMidway(d); etag = "\"v3\""; new Random(3).NextBytes(data); d.Start(); d.Running.Wait();
+            Check("split file changed on server restarts", Same(d));
+            d = make("/split-gone"); PauseMidway(d); d.Discard().Wait();
+            Check("split cancel deletes partial file", !File.Exists(d.PartPath));
+            d = make("/end"); d.Start(); d.Running.Wait();
+            many[0] = d; // the data changed above
 
             Check("Defender text decides", Scanner.ReadDefender(0, "Scanning  found no threats.") == Verdict.Clean && Scanner.ReadDefender(2, "Scanning  found 1 threats.") == Verdict.Threat
                 && Scanner.ReadDefender(0, "Scanning  was skipped.") == Verdict.Failed && Scanner.ReadDefender(2, "") == Verdict.Failed);

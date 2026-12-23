@@ -21,6 +21,11 @@ static class Setup
     static readonly string DesktopLink = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "Downdraft.lnk");
     static readonly string Data = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Downdraft");
 
+    static readonly string[] ExtensionFiles = { "manifest.json", "background.js", "popup.html", "popup.js", "icon.png" };
+    static readonly string Extension = Path.Combine(Folder, "extension");
+    static readonly string Messenger = Path.Combine(Folder, "messenger.json");
+    static readonly string[] BrowserKeys = { @"Software\Google\Chrome\NativeMessagingHosts\" + Browser.HostName, @"Software\Microsoft\Edge\NativeMessagingHosts\" + Browser.HostName };
+
     [STAThread]
     static int Main(string[] args)
     {
@@ -95,8 +100,13 @@ static class Setup
     {
         CloseApp();
         Directory.CreateDirectory(Folder);
-        using (var source = Resource("Downdraft.exe"))
-        using (var target = File.Create(Exe)) source.CopyTo(target);
+        Extract("Downdraft.exe", Exe);
+        Directory.CreateDirectory(Extension);
+        foreach (var name in ExtensionFiles) Extract(name, Path.Combine(Extension, name));
+        // Tells Chrome and Edge which program to start, and that only our extension may use it.
+        File.WriteAllText(Messenger, "{\"name\":\"" + Browser.HostName + "\",\"description\":\"Downdraft\",\"path\":\"Downdraft.exe\",\"type\":\"stdio\",\"allowed_origins\":[\"" + Browser.Origin + "\"]}");
+        foreach (var name in BrowserKeys)
+            using (var key = Registry.CurrentUser.CreateSubKey(name)) key.SetValue("", Messenger);
         var me = Assembly.GetExecutingAssembly().Location;
         if (!string.Equals(me, Uninstaller, StringComparison.OrdinalIgnoreCase))
             using (var source = File.OpenRead(me)) // copies the contents only, without the "from the internet" mark
@@ -119,18 +129,36 @@ static class Setup
         }
     }
 
+    static void Extract(string resource, string path)
+    {
+        using (var source = Resource(resource))
+        using (var target = File.Create(path)) source.CopyTo(target);
+    }
+
     static void Uninstall(bool deleteData)
     {
         CloseApp();
         File.Delete(Exe);
+        foreach (var name in BrowserKeys) Registry.CurrentUser.DeleteSubKeyTree(name, false);
+        File.Delete(Messenger);
+        if (Directory.Exists(Extension))
+        {
+            foreach (var name in ExtensionFiles) File.Delete(Path.Combine(Extension, name));
+            DeleteIfEmpty(Extension);
+        }
         File.Delete(StartLink);
         File.Delete(DesktopLink);
         if (deleteData && Directory.Exists(Data)) Directory.Delete(Data, true);
         // A running program cannot delete itself but can be moved, so it goes to the temp folder, which Windows cleans up.
         if (File.Exists(Uninstaller)) File.Move(Uninstaller, Path.Combine(Path.GetTempPath(), "downdraft-uninstall-" + Guid.NewGuid() + ".exe"));
-        // Only if empty: anything else in there was not put there by us.
-        if (Directory.Exists(Folder) && !Directory.EnumerateFileSystemEntries(Folder).Any()) Directory.Delete(Folder);
+        DeleteIfEmpty(Folder);
         Registry.CurrentUser.DeleteSubKeyTree(UninstallKey, false);
+    }
+
+    // Anything else in there was not put there by us.
+    static void DeleteIfEmpty(string folder)
+    {
+        if (Directory.Exists(folder) && !Directory.EnumerateFileSystemEntries(folder).Any()) Directory.Delete(folder);
     }
 
     static void CloseApp()

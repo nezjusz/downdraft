@@ -41,7 +41,8 @@ $w.Write([uint32]$png.Length); $w.Write([uint32]22); $w.Write($png.ToArray()); $
 
 $ui = '/target:winexe', '/win32icon:app.ico', '/win32manifest:app.manifest', '/resource:MainWindow.xaml', "/lib:$net\WPF",
     '/r:PresentationCore.dll', '/r:PresentationFramework.dll', '/r:WindowsBase.dll', '/r:System.Xaml.dll'
-& "$net\csc.exe" @common @ui /out:Downdraft.exe App.cs Theme.cs Shell.cs Scanner.cs Download.cs $versionFile
+& "$net\csc.exe" @common @ui /out:Downdraft.exe App.cs Browser.cs Theme.cs Shell.cs Scanner.cs Download.cs $versionFile
 if ($LASTEXITCODE) { exit 1 }
-& "$net\csc.exe" @common @ui /out:DowndraftSetup.exe /resource:Downdraft.exe /resource:Setup.xaml Setup.cs Theme.cs Shell.cs $versionFile
+$extension = Get-ChildItem extension | ForEach-Object { "/resource:extension\$($_.Name),$($_.Name)" }
+& "$net\csc.exe" @common @ui $extension /out:DowndraftSetup.exe /resource:Downdraft.exe /resource:Setup.xaml Setup.cs Browser.cs Theme.cs Shell.cs $versionFile
 exit $LASTEXITCODE
