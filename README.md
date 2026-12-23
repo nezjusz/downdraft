@@ -37,3 +37,7 @@ Files are saved to your Downloads folder. To keep the files and the list somewhe
 - File names from servers are cleaned: no paths, hidden characters, shortcuts or other auto-run types.
 - Redirects from https to http, or to anything that is not a web address, are blocked.
 - Finished files carry the "from the internet" mark, so SmartScreen and Office still check them.
+
+## License
+
+[MIT](LICENSE)
